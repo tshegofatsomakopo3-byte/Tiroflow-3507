@@ -196,10 +196,7 @@ const eventSchema = z.object({
       status: z.string(),
       amount: z.number().int().positive(),
       currency: z.string(),
-      metadata: z.object({
-        checkoutId: z.string().optional(),
-        transactionId: z.uuid().optional(),
-      }).passthrough(),
+      metadata: z.object({ checkoutId: z.string() }).passthrough(),
     })
     .passthrough(),
 });
@@ -232,10 +229,6 @@ export async function yocoWebhook(c: Context) {
   )
     return c.json({ received: true, ignored: true }, 200);
   const { type, payload: p } = parsed.data;
-  // Checkout creation stores our local payment attempt in metadata.transactionId.
-  // Some Yoco payloads also include metadata.checkoutId; support both references.
-  if (!p.metadata.transactionId && !p.metadata.checkoutId)
-    return c.json({ received: true, ignored: true }, 200);
   await db.transaction(async (tx) => {
     const logged = await tx
       .insert(webhooks)
@@ -246,11 +239,7 @@ export async function yocoWebhook(c: Context) {
     const [payment] = await tx
       .select()
       .from(payments)
-      .where(
-        p.metadata.transactionId
-          ? eq(payments.id, p.metadata.transactionId)
-          : eq(payments.checkoutId, p.metadata.checkoutId!),
-      );
+      .where(eq(payments.checkoutId, p.metadata.checkoutId));
     if (!payment || payment.currency !== p.currency || payment.mode !== p.mode) return;
     const log = (outcome: string) =>
       tx.update(webhooks).set({ transactionId: payment.id, outcome }).where(eq(webhooks.id, id));
